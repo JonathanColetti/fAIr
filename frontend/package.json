@@ -36,6 +36,7 @@
     "lucide-react": "1.68.0",
     "maplibre-gl": "^6.16.0",
     "nuqs": "^2.8.9",
+    "onnxruntime-web": "1.31.1",
     "pmtiles": "^4.3.0",
     "react": "19.1.0",
     "react-confetti-explosion": "^3.0.3",

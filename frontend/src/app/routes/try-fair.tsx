@@ -25,6 +25,7 @@ import { lngLatToTileCoords } from "@/features/try-fair/utils/tile-math";
 import type { PreviewArea } from "@/features/try-fair/components/imagery/model-input-preview-map";
 import { MapLargeAreaModal } from "@/features/try-fair/components/start-mapping/map-large-area-modal";
 import { useFairPredict } from "@/features/try-fair/hooks/use-fair-predict";
+import { useBrowserInference } from "@/features/try-fair/hooks/use-browser-inference";
 import { countPredictionRun } from "@/features/try-fair/api/prediction-runs";
 import { useTryFairImagery } from "@/features/try-fair/hooks/use-try-fair-imagery";
 import { useTryFairTour } from "@/features/try-fair/hooks/use-try-fair-tour";
@@ -329,6 +330,8 @@ export const TryFairPage = ({
     () => getPredictionClassStyle(modelForMapping),
     [modelForMapping],
   );
+  const { canRunInBrowser, isRunningInBrowser, setRunInBrowser } =
+    useBrowserInference(modelForMapping);
 
   const modelPreview = modelForMapping?.properties["fair:preview"];
   const modelInputs = modelForMapping?.properties["mlm:input"] ?? [];
@@ -460,6 +463,7 @@ export const TryFairPage = ({
           gridZoom: restoredPrediction.gridZoom,
           resolution: restoredPrediction.resolution,
           paramValues: restoredPrediction.params,
+          runInBrowser: Boolean(restoredPrediction.runInBrowser),
           ...runSourcesOf(inputSources),
         })
       : null,
@@ -473,6 +477,7 @@ export const TryFairPage = ({
       gridZoom: latestGridZoom,
       resolution,
       paramValues,
+      runInBrowser: isRunningInBrowser,
       ...runSourcesOf(inputSources),
     });
   }, [
@@ -481,6 +486,7 @@ export const TryFairPage = ({
     latestGridZoom,
     resolution,
     paramValues,
+    isRunningInBrowser,
     inputSources,
   ]);
 
@@ -816,13 +822,16 @@ export const TryFairPage = ({
         resolution,
         params: apiParams,
         inputSources,
+        runInBrowser: isRunningInBrowser,
       },
       {
         onSuccess: (result) => {
-          countPredictionRun(result.modelId).catch((error: unknown) => {
-            // The count is a usage figure; a failed report never interrupts the user's run.
-            console.warn("Couldn't count the prediction run", error);
-          });
+          if (!result.runInBrowser) {
+            countPredictionRun(result.modelId).catch((error: unknown) => {
+              // The count is a usage figure; a failed report never interrupts the user's run.
+              console.warn("Couldn't count the prediction run", error);
+            });
+          }
           const entry: PredictionHistoryEntry = {
             id: crypto.randomUUID(),
             created_at: new Date().toISOString(),
@@ -879,6 +888,7 @@ export const TryFairPage = ({
     recordMapRun,
     hasNoModelsForFeature,
     isAuthenticated,
+    isRunningInBrowser,
     handleZoomToGrid,
   ]);
 
@@ -1081,6 +1091,7 @@ export const TryFairPage = ({
       gridZoom: result.gridZoom,
       resolution: result.resolution,
       paramValues: result.params,
+      runInBrowser: Boolean(result.runInBrowser),
     });
   };
 
@@ -1483,6 +1494,9 @@ export const TryFairPage = ({
                 openAdvancedModelPickerDialog={openAdvancedModelPickerDialog}
                 modelInput={modelInputSummary}
                 onChangeModelInput={() => openModelInput()}
+                canRunInBrowser={canRunInBrowser}
+                runInBrowser={isRunningInBrowser}
+                onRunInBrowserChange={setRunInBrowser}
               />
               {resultsProps && (
                 <div className="shadow-lg rounded-lg">
@@ -1546,6 +1560,9 @@ export const TryFairPage = ({
                     }
                     modelInput={modelInputSummary}
                     onChangeModelInput={() => openModelInput()}
+                    canRunInBrowser={canRunInBrowser}
+                    runInBrowser={isRunningInBrowser}
+                    onRunInBrowserChange={setRunInBrowser}
                   />
                 </div>
               </MapBottomSheet>

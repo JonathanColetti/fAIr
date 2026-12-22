@@ -71,15 +71,20 @@ const renderSidebar = ({
   selectedModel = null,
   paramValues = {},
   mapUnavailableReason = null,
+  canRunInBrowser = false,
+  runInBrowser = false,
 }: {
   selectedModel?: BaseModelStacItem | null;
   paramValues?: Record<string, number>;
   mapUnavailableReason?: MapUnavailableReason | null;
+  canRunInBrowser?: boolean;
+  runInBrowser?: boolean;
 } = {}) => {
   const onApplyAdvancedSettings = vi.fn();
   const onParamChange = vi.fn();
   const onChangeModelInput = vi.fn();
   const onResolutionChange = vi.fn();
+  const onRunInBrowserChange = vi.fn();
   const sidebar = (isPredicting: boolean) => (
     <TryFairSidebar
       selectedModel={selectedModel}
@@ -129,6 +134,9 @@ const renderSidebar = ({
       }}
       onChangeModelInput={onChangeModelInput}
       mapUnavailableReason={mapUnavailableReason}
+      canRunInBrowser={canRunInBrowser}
+      runInBrowser={runInBrowser}
+      onRunInBrowserChange={onRunInBrowserChange}
     />
   );
   const { rerender } = render(sidebar(false));
@@ -137,6 +145,7 @@ const renderSidebar = ({
     onParamChange,
     onChangeModelInput,
     onResolutionChange,
+    onRunInBrowserChange,
     setPredicting: (isPredicting: boolean) => rerender(sidebar(isPredicting)),
   };
 };
@@ -368,5 +377,22 @@ describe("TryFairSidebar imagery input", () => {
     expect(screen.getByText(label)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name }));
     expect(onChangeModelInput).toHaveBeenCalledOnce();
+  });
+
+  it("shows the Run in browser switch only when supported and toggles it", () => {
+    renderSidebar({ canRunInBrowser: false });
+    expect(
+      screen.queryByRole("switch", { name: "Run in browser" }),
+    ).not.toBeInTheDocument();
+    cleanup();
+
+    const { onRunInBrowserChange } = renderSidebar({
+      canRunInBrowser: true,
+      runInBrowser: false,
+    });
+    const toggle = screen.getByRole("switch", { name: "Run in browser" });
+    expect(toggle).toHaveAttribute("aria-checked", "false");
+    fireEvent.click(toggle);
+    expect(onRunInBrowserChange).toHaveBeenCalledWith(true);
   });
 });

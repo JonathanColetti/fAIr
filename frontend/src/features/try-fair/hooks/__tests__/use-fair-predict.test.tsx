@@ -14,6 +14,7 @@ import {
 import { TryFairResolution } from "@/enums";
 import { resolveGeoJSONInputs } from "@/features/try-fair/api/model-input-sources";
 import type { GeoJSONInput } from "@/features/try-fair/utils/model-inputs";
+import { runBrowserPredict } from "@/features/try-fair/browser-inference";
 
 vi.mock("@/features/try-fair/api/stac", () => ({
   runPredict: vi.fn(),
@@ -21,6 +22,9 @@ vi.mock("@/features/try-fair/api/stac", () => ({
 }));
 vi.mock("@/features/try-fair/api/model-input-sources", () => ({
   resolveGeoJSONInputs: vi.fn(),
+}));
+vi.mock("@/features/try-fair/browser-inference", () => ({
+  runBrowserPredict: vi.fn(),
 }));
 
 const saved: PredictResult = {
@@ -437,5 +441,61 @@ describe("saved prediction results", () => {
       "Waking up the model",
       "Running the model",
     ]);
+  });
+
+  it("runs inference in the browser without calling the backend endpoint when runInBrowser is true", async () => {
+    vi.mocked(runBrowserPredict).mockImplementation(async ({ onStage }) => {
+      onStage?.({ key: "tiles", label: "Loaded imagery tiles", done: true });
+      onStage?.({ key: "model", label: "Model ready in browser", done: true });
+      onStage?.({ key: "run", label: "Model inference complete", done: true });
+      onStage?.({
+        key: "postprocess",
+        label: "Vectorized predictions",
+        done: true,
+      });
+      return saved.predictions;
+    });
+
+    const browserOnlyModel = {
+      id: "dinov3_convnext_buildings",
+      properties: { "mlm:input": [{ name: "image" }] },
+      assets: {
+        model: { href: "https://example.com/model.onnx" },
+      },
+    } as unknown as BaseModelStacItem;
+
+    const { result } = renderHook(() => useFairPredict(), {
+      wrapper: wrapper(),
+    });
+
+    act(() =>
+      result.current.predict({
+        model: browserOnlyModel,
+        modelUri: "https://example.com/model.onnx",
+        imageUri: saved.imageUri,
+        bbox: saved.bbox,
+        gridZoom: saved.gridZoom,
+        resolution: saved.resolution,
+        params: saved.params,
+        runInBrowser: true,
+      }),
+    );
+
+    await waitFor(() =>
+      expect(result.current.result).toEqual({
+        ...saved,
+        modelId: "dinov3_convnext_buildings",
+        runInBrowser: true,
+      }),
+    );
+    expect(waitForModel).not.toHaveBeenCalled();
+    expect(runPredict).not.toHaveBeenCalled();
+    expect(runBrowserPredict).toHaveBeenCalledWith(
+      expect.objectContaining({
+        modelUri: "https://example.com/model.onnx",
+        imagery: { image: saved.imageUri },
+        zoom: 19,
+      }),
+    );
   });
 });

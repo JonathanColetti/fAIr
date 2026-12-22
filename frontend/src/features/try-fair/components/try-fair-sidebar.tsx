@@ -84,6 +84,9 @@ type TryFairSidebarProps = {
   openAdvancedModelPickerDialog?: () => void;
   modelInput?: ModelInputSummary;
   onChangeModelInput?: () => void;
+  canRunInBrowser?: boolean;
+  runInBrowser?: boolean;
+  onRunInBrowserChange?: (enabled: boolean) => void;
 };
 
 export const TryFairSidebar = ({
@@ -114,6 +117,9 @@ export const TryFairSidebar = ({
   openAdvancedModelPickerDialog,
   modelInput,
   onChangeModelInput,
+  canRunInBrowser = false,
+  runInBrowser = false,
+  onRunInBrowserChange,
 }: TryFairSidebarProps) => {
   const { isSmallViewport } = useScreenSize();
   const { mappingMode } = useTryFairParams();
@@ -264,6 +270,41 @@ export const TryFairSidebar = ({
           featureLabel={featureLabel}
           onOpenModelPicker={openMobileModelPickerDialog}
         />
+      )}
+
+      {canRunInBrowser && (
+        <div className="flex items-center justify-between gap-2 rounded-lg border border-gray-border bg-gray-white px-3 py-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="text-xs font-medium text-dark">
+              Run in browser
+            </span>
+            <InfoTip
+              label="Run in browser"
+              content="Runs the model on your device without sending imagery to the server. The model downloads once and stays saved in your browser."
+              placement={tipPlacement}
+            />
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-label="Run in browser"
+            aria-checked={runInBrowser}
+            disabled={isPredicting}
+            onClick={() => onRunInBrowserChange?.(!runInBrowser)}
+            className={cn(
+              "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50",
+              runInBrowser ? "bg-primary" : "bg-[#D2D5DC]",
+            )}
+          >
+            <span
+              aria-hidden="true"
+              className={cn(
+                "inline-block size-3.5 transform rounded-full bg-white shadow transition-transform",
+                runInBrowser ? "translate-x-[18px]" : "translate-x-0.5",
+              )}
+            />
+          </button>
+        </div>
       )}
 
       {/* ── Model selector (advanced mode only) ── */}

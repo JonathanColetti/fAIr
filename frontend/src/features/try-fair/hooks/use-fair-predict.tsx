@@ -15,6 +15,7 @@ import {
   GeoJSONSource,
 } from "@/features/try-fair/utils/model-inputs";
 import { fetchStageLabel } from "@/features/try-fair/utils/model-input-names";
+import { runBrowserPredict } from "@/features/try-fair/browser-inference";
 
 /** A `pending` stage is listed but not started yet. */
 export type PredictStage = {
@@ -31,10 +32,11 @@ export type PredictResult = {
   imageUri: string;
   resolution: TryFairResolution | number;
   params: Record<string, number | string | boolean>;
+  runInBrowser?: boolean;
 };
 
 type PredictArgs = {
-  /** STAC item — provides the inference endpoint URL. */
+  /** STAC item: provides the inference endpoint URL or browser model contract. */
   model: BaseModelStacItem;
   modelUri: string;
   imageUri: string;
@@ -47,6 +49,8 @@ type PredictArgs = {
   params: Record<string, number | string | boolean>;
   /** A GeoJSON input missing here is read from OpenStreetMap. */
   inputSources?: Record<string, GeoJSONSource>;
+  /** When true, runs ONNX inference locally in the browser with no backend call. */
+  runInBrowser?: boolean;
 };
 
 export const useFairPredict = (initialResult: PredictResult | null = null) => {
@@ -79,20 +83,79 @@ export const useFairPredict = (initialResult: PredictResult | null = null) => {
       resolution,
       params,
       inputSources = {},
+      runInBrowser = false,
     }) => {
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+      // A run that was stopped must not update the stages of the next one.
+      const update = (stage: PredictStage) => {
+        if (abortControllerRef.current === controller) setStage(stage);
+      };
+      const effectiveZoom = gridZoom ?? getTileZoomForResolution(resolution);
+
+      if (runInBrowser) {
+        if (!modelUri) {
+          throw new Error("Selected model is missing a model file.");
+        }
+        setStages([
+          { key: "tiles", label: "Loading imagery tiles", done: false },
+          {
+            key: "model",
+            label: "Loading the model",
+            done: false,
+            pending: true,
+          },
+          {
+            key: "run",
+            label: "Running the model",
+            done: false,
+            pending: true,
+          },
+          {
+            key: "postprocess",
+            label: "Building outlines",
+            done: false,
+            pending: true,
+          },
+        ]);
+        try {
+          const predictions = await runBrowserPredict({
+            model,
+            modelUri,
+            imagery: getModelImagery(model, imageUri, inputImagery),
+            bbox,
+            zoom: effectiveZoom,
+            params,
+            signal: controller.signal,
+            onStage: (stage) => update(stage),
+          });
+          return {
+            predictions,
+            bbox,
+            gridZoom: effectiveZoom,
+            modelId: model.id,
+            imageUri,
+            resolution,
+            params,
+            runInBrowser: true,
+          };
+        } catch (error) {
+          controller.abort();
+          throw error;
+        } finally {
+          if (abortControllerRef.current === controller) {
+            abortControllerRef.current = null;
+          }
+        }
+      }
+
       const inferenceEndpoint = model.assets["mlm:inference-endpoint"]?.href;
       if (!inferenceEndpoint) {
         throw new Error("Selected model is missing an inference endpoint.");
       }
 
-      const controller = new AbortController();
-      abortControllerRef.current = controller;
       const wakeUp = { key: "model", label: "Waking up the model" };
       const run = { key: "run", label: "Running the model", done: false };
-      // A run that was stopped must not update the stages of the next one.
-      const update = (stage: PredictStage) => {
-        if (abortControllerRef.current === controller) setStage(stage);
-      };
       setStages([
         { ...wakeUp, done: false },
         { ...run, pending: true },

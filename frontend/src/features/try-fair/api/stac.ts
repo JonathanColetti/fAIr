@@ -35,12 +35,19 @@ export type ClassificationClass = {
   title?: string;
   color_hint?: string;
   nodata?: boolean;
+  "fair:osm_tags"?: Record<string, string>;
+};
+
+export type ProcessingFunctionSpec = {
+  format?: string;
+  expression?: string;
 };
 
 export type ModelOutput = {
   name: string;
   variables?: (string | { name: string })[];
   "classification:classes"?: ClassificationClass[];
+  post_processing_function?: ProcessingFunctionSpec;
 };
 
 /** Datacube extension Variable Object, as referenced by an MLM output's `variables`. */
@@ -59,6 +66,18 @@ export type ModelInput = {
   description?: string;
   bands?: unknown[];
   "fair:optional"?: boolean;
+  input?: {
+    shape?: number[];
+    data_type?: string;
+  };
+  value_scaling?: Array<{
+    type?: string;
+    mean?: number;
+    stddev?: number;
+    minimum?: number;
+    maximum?: number;
+  }>;
+  pre_processing_function?: ProcessingFunctionSpec;
 };
 
 export type BaseModelStacItem = {

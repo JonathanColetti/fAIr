@@ -6,6 +6,11 @@ import { XYZTileServerInput } from "@/components/shared/form/xyz-tile-server-inp
 import { useMapInstance } from "@/hooks/use-map-instance";
 import { MapComponent } from "@/components/map";
 import { MapIcon } from "@/components/ui/icons";
+import {
+  findImageryPresetByUrl,
+  OSM_IMAGERY_PRESETS,
+} from "@/features/try-fair/constants/imagery-presets";
+import { cn } from "@/utils";
 
 export type AppliedCustomImagery = {
   tileUrl: string;
@@ -69,15 +74,16 @@ export const CustomImageryForm = ({
       return;
     }
     const report = () => {
-      // TMS endpoints do not describe an imagery extent. Keeping the preview
-      // viewport as their bounds would make the main map fly to an arbitrary
-      // location, so let the user choose the area instead.
+      // Global satellite presets (Bing, Esri) and TMS endpoints do not describe
+      // a local imagery extent; keeping bounds null preserves the user's chosen AOI.
+      const isBounded =
+        tileServiceType !== TileServiceType.TMS &&
+        !findImageryPresetByUrl(tileServerURL);
       const b = map?.getBounds();
-      const bounds: BBOX | null = b
-        ? tileServiceType === TileServiceType.TMS
-          ? null
-          : [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()]
-        : null;
+      const bounds: BBOX | null =
+        b && isBounded
+          ? [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()]
+          : null;
       onChange({ tileUrl: tileServerURL, tileServiceType, bounds });
     };
     report();
@@ -87,9 +93,44 @@ export const CustomImageryForm = ({
     };
   }, [map, isValid.valid, tileServerURL, tileServiceType, onChange]);
 
+  const activePreset = findImageryPresetByUrl(tileServerURL);
+
+  const presetButtons = (
+    <div
+      role="group"
+      aria-label="OSM imagery providers"
+      className="flex flex-wrap items-center gap-1.5"
+    >
+      <span className="text-xs text-grey mr-1">Providers:</span>
+      {OSM_IMAGERY_PRESETS.map((preset) => {
+        const selected = activePreset?.id === preset.id;
+        return (
+          <button
+            key={preset.id}
+            type="button"
+            aria-pressed={selected}
+            onClick={() => {
+              setTileServiceType(preset.tileServiceType);
+              setTileServerURL(preset.tileUrl);
+            }}
+            className={cn(
+              "rounded-full border px-3 py-1 text-xs font-medium transition-colors",
+              selected
+                ? "border-primary bg-secondary text-primary"
+                : "border-gray-border bg-off-white text-dark hover:bg-light-gray",
+            )}
+          >
+            {preset.shortLabel}
+          </button>
+        );
+      })}
+    </div>
+  );
+
   if (!expanded) {
     return (
       <div className="flex flex-col gap-2 h-full">
+        {presetButtons}
         <XYZTileServerInput
           tileServerURL={tileServerURL}
           setTileServerURL={setTileServerURL}
@@ -126,7 +167,8 @@ export const CustomImageryForm = ({
         <div className="p-4 lg:p-6 border-b border-gray-border shrink-0">
           <h3 className="text-dark font-semibold">Add your own imagery</h3>
         </div>
-        <div className="flex-1 min-h-0 overflow-y-auto p-4 lg:p-6">
+        <div className="flex-1 min-h-0 overflow-y-auto p-4 lg:p-6 space-y-4">
+          {presetButtons}
           <XYZTileServerInput
             tileServerURL={tileServerURL}
             setTileServerURL={setTileServerURL}

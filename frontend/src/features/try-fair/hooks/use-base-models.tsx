@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { BaseModelStacItem } from "@/features/try-fair/api/stac";
+import { supportsBrowserInference } from "@/features/try-fair/browser-inference";
 import { API_ENDPOINTS, stacClient } from "@/services";
 
 export type TGetBaseModelsParams = {
@@ -85,3 +86,37 @@ export const useStacModelItem = (id?: string) =>
     },
     enabled: Boolean(id),
   });
+
+/**
+ * Fetches all non-deprecated base and localized STAC models that have a
+ * compatible `.onnx` asset and browser inference contract adapter.
+ */
+export const useStacBrowserModels = (enabled = true) => {
+  const baseQuery = useQuery({
+    queryKey: ["fair-all-stac-base-browser-models"],
+    queryFn: async () => {
+      const res = await getBaseModels({ limit: 100 });
+      return ((res.features ?? []) as BaseModelStacItem[]).filter(
+        (f) => !f.properties.deprecated && supportsBrowserInference(f),
+      );
+    },
+    enabled,
+  });
+
+  const localQuery = useQuery({
+    queryKey: ["fair-all-stac-local-browser-models"],
+    queryFn: async () => {
+      const res = await getLocalModels({ limit: 100 });
+      return ((res.features ?? []) as BaseModelStacItem[]).filter(
+        (f) => !f.properties.deprecated && supportsBrowserInference(f),
+      );
+    },
+    enabled,
+  });
+
+  return {
+    baseModels: baseQuery.data ?? [],
+    localModels: localQuery.data ?? [],
+    loading: baseQuery.isLoading || localQuery.isLoading,
+  };
+};

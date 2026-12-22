@@ -51,6 +51,12 @@ describe("Regex Patterns", () => {
         "https://c.tiles.mapbox.com/v4/mapbox.satellite/{z}/{x}/{y}@2x.jpg?access_token=pk.abc123",
       ),
     ).toBe(true); // supports @2x suffix after {y}
+
+    expect(
+      XYZ_TILESERVER_URL_REGEX_PATTERN.test(
+        "https://ecn.t0.tiles.virtualearth.net/tiles/a{quadkey}.jpeg?g=14009",
+      ),
+    ).toBe(true); // supports Bing Aerial {quadkey} URLs
   });
   it("TMS_TILESERVER_URL_REGEX_PATTERN matches valid TMS URLs", () => {
     expect(

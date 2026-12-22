@@ -41,6 +41,7 @@ import { RecentImageriesList } from "@/features/try-fair/components/model-picker
 import type { RecentImageryEntry } from "@/features/try-fair/hooks/use-recent-imageries";
 import { featureDisplayName } from "@/features/try-fair/utils/common";
 import { getProducers } from "@/features/try-fair/components/model-picker/model-usage";
+import { supportsBrowserInference } from "@/features/try-fair/browser-inference";
 
 // ─── ModelPicker trigger ──────────────────────────────────────────────────────
 
@@ -500,6 +501,11 @@ export const ModelPickerContent = ({
                         <ExperimentalModelBadge
                           category={model.properties["fair:category"]}
                         />
+                        {supportsBrowserInference(model) && (
+                          <span className="inline-flex items-center rounded border border-gray-border bg-white px-2 py-0.5 text-[10px] font-medium leading-tight text-dark">
+                            In-browser
+                          </span>
+                        )}
                       </div>
                     </button>
                     {isAdvancedMode && (

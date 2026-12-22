@@ -26,6 +26,9 @@ import type { PreviewArea } from "@/features/try-fair/components/imagery/model-i
 import { MapLargeAreaModal } from "@/features/try-fair/components/start-mapping/map-large-area-modal";
 import { useFairPredict } from "@/features/try-fair/hooks/use-fair-predict";
 import { useBrowserInference } from "@/features/try-fair/hooks/use-browser-inference";
+import { isBrowserModelCached } from "@/features/try-fair/browser-inference";
+import { BrowserModelPickerDialog } from "@/features/try-fair/components/model-picker/browser-model-picker-dialog";
+import { findImageryPresetByUrl } from "@/features/try-fair/constants/imagery-presets";
 import { countPredictionRun } from "@/features/try-fair/api/prediction-runs";
 import { useTryFairImagery } from "@/features/try-fair/hooks/use-try-fair-imagery";
 import { useTryFairTour } from "@/features/try-fair/hooks/use-try-fair-tour";
@@ -311,14 +314,14 @@ export const TryFairPage = ({
   });
 
   const {
-    modelForMapping,
+    modelForMapping: resolvedModelForMapping,
     modelsReady,
-    mappingModelId,
+    mappingModelId: resolvedMappingModelId,
     imageryModelId,
-    modelUri,
-    hasNoModelsForFeature,
-    inferenceParams,
-    paramValues: defaultParamValues,
+    modelUri: resolvedModelUri,
+    hasNoModelsForFeature: resolvedHasNoModelsForFeature,
+    inferenceParams: resolvedInferenceParams,
+    paramValues: resolvedDefaultParamValues,
   } = useImageryMappingModel({
     feature,
     confidence,
@@ -326,12 +329,68 @@ export const TryFairPage = ({
     selectedModelId,
     allowUnpinned: mappingMode === "advanced",
   });
+
+  const [browserModelOverride, setBrowserModelOverride] =
+    useState<BaseModelStacItem | null>(null);
+  const {
+    openDialog: openBrowserModelPicker,
+    isOpened: isBrowserModelPickerOpened,
+    closeDialog: closeBrowserModelPicker,
+  } = useDialog();
+
+  const modelForMapping = browserModelOverride ?? resolvedModelForMapping;
+  const mappingModelId = browserModelOverride?.id ?? resolvedMappingModelId;
+  const modelUri = browserModelOverride?.assets.model?.href ?? resolvedModelUri;
+  const hasNoModelsForFeature = browserModelOverride
+    ? false
+    : resolvedHasNoModelsForFeature;
+  const inferenceParams = useMemo(
+    () =>
+      browserModelOverride
+        ? getInferenceParams(browserModelOverride)
+        : resolvedInferenceParams,
+    [browserModelOverride, resolvedInferenceParams],
+  );
+  const defaultParamValues = useMemo(() => {
+    if (!browserModelOverride) return resolvedDefaultParamValues;
+    const values: Record<string, number | string | boolean> = {
+      confidence_threshold: confidence,
+    };
+    inferenceParams.forEach(({ key, spec }) => {
+      if (key !== "confidence_threshold") {
+        values[key] = spec.default;
+      }
+    });
+    return values;
+  }, [
+    browserModelOverride,
+    confidence,
+    inferenceParams,
+    resolvedDefaultParamValues,
+  ]);
+
   const predictionClassStyle = useMemo(
     () => getPredictionClassStyle(modelForMapping),
     [modelForMapping],
   );
   const { canRunInBrowser, isRunningInBrowser, setRunInBrowser } =
     useBrowserInference(modelForMapping);
+  const [cachedModelFlag, setCachedModelFlag] = useState(false);
+  const [cacheVersion, setCacheVersion] = useState(0);
+
+  useEffect(() => {
+    if (!isRunningInBrowser || !modelUri) {
+      setCachedModelFlag(false);
+      return;
+    }
+    let cancelled = false;
+    isBrowserModelCached(modelUri).then((cached) => {
+      if (!cancelled) setCachedModelFlag(cached);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isRunningInBrowser, modelUri, cacheVersion]);
 
   const modelPreview = modelForMapping?.properties["fair:preview"];
   const modelInputs = modelForMapping?.properties["mlm:input"] ?? [];
@@ -618,6 +677,7 @@ export const TryFairPage = ({
   };
 
   const handleSelectModel = (model: BaseModelStacItem) => {
+    setBrowserModelOverride(null);
     const keptImagery = imageryKeptOnModelSwitch(
       mode,
       modelPreview?.imagery.url,
@@ -656,6 +716,7 @@ export const TryFairPage = ({
    * regardless of the current mode.
    */
   const handleSelectSampleModel = (model: BaseModelStacItem) => {
+    setBrowserModelOverride(null);
     setKeptView(null);
     setStagedImagery(null);
     setSeletedImagery(null);
@@ -663,6 +724,21 @@ export const TryFairPage = ({
     setMode(ModelType.DEMO);
     setImagery({ url: null, tileServiceType: null, oamItemId: null });
     setSelectedModelId(null);
+    applyModelSettings(model);
+  };
+
+  const handleSelectBrowserModel = (model: BaseModelStacItem) => {
+    const keptImagery = imageryKeptOnModelSwitch(
+      mode,
+      modelPreview?.imagery.url,
+    );
+    if (keptImagery) {
+      setSeletedImagery(null);
+      setCurrentModelType(ModelType.IMAGERY);
+      setImageryMode(keptImagery);
+    }
+    setBrowserModelOverride(model);
+    setRunInBrowser(true);
     applyModelSettings(model);
   };
 
@@ -694,8 +770,13 @@ export const TryFairPage = ({
     },
     [setArea],
   );
-  let imageryName = "Custom Imagery";
-  let locationName: string | undefined;
+  const activePreset = findImageryPresetByUrl(
+    primaryApplied?.source === ImagerySource.CUSTOM
+      ? primaryApplied.tileUrl
+      : imageryUrl,
+  );
+  let imageryName = activePreset?.name ?? "Custom Imagery";
+  let locationName: string | undefined = activePreset?.name;
   if (mode === ModelType.DEMO) {
     imageryName = modelPreview?.imagery.name ?? "Demo Imagery";
     locationName = modelPreview?.imagery.name ?? modelPreview?.place?.name;
@@ -826,7 +907,9 @@ export const TryFairPage = ({
       },
       {
         onSuccess: (result) => {
-          if (!result.runInBrowser) {
+          if (result.runInBrowser) {
+            setCacheVersion((v) => v + 1);
+          } else {
             countPredictionRun(result.modelId).catch((error: unknown) => {
               // The count is a usage figure; a failed report never interrupts the user's run.
               console.warn("Couldn't count the prediction run", error);
@@ -974,12 +1057,17 @@ export const TryFairPage = ({
         : null;
 
       const addEntry = (country = "", countryCode = "") => {
+        const preset = !isOam
+          ? findImageryPresetByUrl(selection.tileUrl)
+          : null;
         addRecentImagery({
           id: isOam ? imageryItemKey(selection.item) : selection.tileUrl,
-          title: isOam ? selection.item.title : "Custom Imagery",
+          title: isOam
+            ? selection.item.title
+            : (preset?.name ?? "Custom Imagery"),
           sourceLabel: isOam
             ? (IMAGERY_COLLECTIONS[selection.item.collection] ?? "Custom")
-            : "Custom",
+            : (preset?.shortLabel ?? "Custom"),
           country,
           countryCode,
           tileUrl: selection.tileUrl,
@@ -1300,10 +1388,21 @@ export const TryFairPage = ({
         onChangeModelInput={openModelInput}
       />
 
+      {/* Browser ONNX model picker dialog */}
+      <BrowserModelPickerDialog
+        isOpened={isBrowserModelPickerOpened}
+        closeDialog={closeBrowserModelPicker}
+        selectedModel={modelForMapping}
+        onSelectModel={handleSelectBrowserModel}
+        onCacheCleared={() => setCacheVersion((v) => v + 1)}
+      />
+
       {/* Imagery/location dialog – rendered at page level */}
       <ImageryLocationDialog
         isOpened={isChooseLocationOpen}
-        isCustomImageryEnabled={mappingMode === "advanced"}
+        isCustomImageryEnabled={
+          mappingMode === "advanced" || canRunInBrowser || isRunningInBrowser
+        }
         isEventFilterEnabled={mappingMode === "advanced"}
         label={
           mappingMode === "advanced" && !isChoosingImageryFromModelPicker
@@ -1497,6 +1596,8 @@ export const TryFairPage = ({
                 canRunInBrowser={canRunInBrowser}
                 runInBrowser={isRunningInBrowser}
                 onRunInBrowserChange={setRunInBrowser}
+                isBrowserModelCached={cachedModelFlag}
+                onOpenBrowserModelPicker={openBrowserModelPicker}
               />
               {resultsProps && (
                 <div className="shadow-lg rounded-lg">
@@ -1563,6 +1664,8 @@ export const TryFairPage = ({
                     canRunInBrowser={canRunInBrowser}
                     runInBrowser={isRunningInBrowser}
                     onRunInBrowserChange={setRunInBrowser}
+                    isBrowserModelCached={cachedModelFlag}
+                    onOpenBrowserModelPicker={openBrowserModelPicker}
                   />
                 </div>
               </MapBottomSheet>

@@ -7,3 +7,7 @@ export * from "./registry";
 export * from "./engine";
 export * from "./run-browser-predict";
 export { dinov3ConvnextBuildingsAdapter } from "./adapters/dinov3-convnext-buildings";
+export { unetEffb4BuildingsAdapter } from "./adapters/unet-effb4-buildings";
+export { chesapeakeRscV2Adapter } from "./adapters/chesapeake-rsc-v2";
+export { yoloSwagWasteGridAdapter } from "./adapters/yolo-swag-waste-grid";
+export { genericSegmentationAdapter } from "./adapters/generic-segmentation";

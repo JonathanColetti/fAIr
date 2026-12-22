@@ -144,4 +144,24 @@ describe("CustomImageryForm", () => {
       bounds: null,
     });
   });
+
+  it("populates OSM satellite provider presets (Bing Aerial, Esri World Imagery) with global null bounds", () => {
+    render(<CustomImageryForm applied={null} onChange={mockOnChange} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Bing Aerial" }));
+    expect(mockOnChange).toHaveBeenLastCalledWith({
+      tileUrl:
+        "https://ecn.t0.tiles.virtualearth.net/tiles/a{quadkey}.jpeg?g=14009",
+      tileServiceType: TileServiceType.XYZ,
+      bounds: null,
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Esri World Imagery" }));
+    expect(mockOnChange).toHaveBeenLastCalledWith({
+      tileUrl:
+        "https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+      tileServiceType: TileServiceType.XYZ,
+      bounds: null,
+    });
+  });
 });

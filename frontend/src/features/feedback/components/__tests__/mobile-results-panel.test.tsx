@@ -81,4 +81,18 @@ describe("MobileResultsPanel", () => {
     expect(screen.getByText("1 feature marked as valid")).toBeInTheDocument();
     expect(screen.queryByText(/marked as invalid/)).not.toBeInTheDocument();
   });
+
+  it("renders and triggers Provide Feedback when showProvideFeedback is enabled", () => {
+    const onProvideFeedback = vi.fn();
+    render(
+      <ResultsSummary
+        detectedCount={12}
+        onProvideFeedback={onProvideFeedback}
+        showProvideFeedback
+      />,
+    );
+    const btn = screen.getByRole("button", { name: /Provide Feedback/ });
+    fireEvent.click(btn);
+    expect(onProvideFeedback).toHaveBeenCalledOnce();
+  });
 });

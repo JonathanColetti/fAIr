@@ -1,6 +1,7 @@
 import {
   expit,
   matchesModelContract,
+  mosaicCacheKey,
 } from "@/features/try-fair/browser-inference/adapters/shared";
 import {
   planarPolygonToWgs84GeoJSON,
@@ -590,6 +591,12 @@ export const decodeUnetInstances = (
 
 const UNET_EFFB4_MARKERS = ["unet_effb4_buildings", "unet-effb4-buildings"];
 
+let cachedUnetRun: {
+  key: string;
+  maskProb: Float32Array;
+  centrenessProb: Float32Array;
+} | null = null;
+
 export const unetEffb4BuildingsAdapter: BrowserModelAdapter = {
   id: "unet_effb4_buildings",
   title: "UNet EfficientNet-B4 buildings",
@@ -615,20 +622,31 @@ export const unetEffb4BuildingsAdapter: BrowserModelAdapter = {
       ),
     );
     const tta = Boolean(params.tta ?? hyper["inference.tta"] ?? false);
+    const cacheKey = mosaicCacheKey(model, `tta=${tta ? 1 : 0}`, mosaic);
 
-    const { maskProb, centrenessProb } = await slidingUnetProbabilities(
-      runner,
-      mosaic.rgb,
-      mosaic.height,
-      mosaic.width,
-      tta,
-      signal,
-      (done, total) =>
-        onProgress?.("run", `Running the model (${done}/${total})`),
-    );
+    let maskProb: Float32Array;
+    let centrenessProb: Float32Array;
 
-    for (let i = 0; i < mosaic.covered.length; i++) {
-      if (!mosaic.covered[i]) maskProb[i] = 0;
+    if (cachedUnetRun?.key === cacheKey) {
+      onProgress?.("run", "Reusing model output");
+      maskProb = cachedUnetRun.maskProb;
+      centrenessProb = cachedUnetRun.centrenessProb;
+    } else {
+      ({ maskProb, centrenessProb } = await slidingUnetProbabilities(
+        runner,
+        mosaic.rgb,
+        mosaic.height,
+        mosaic.width,
+        tta,
+        signal,
+        (done, total) =>
+          onProgress?.("run", `Running the model (${done}/${total})`),
+      ));
+
+      for (let i = 0; i < mosaic.covered.length; i++) {
+        if (!mosaic.covered[i]) maskProb[i] = 0;
+      }
+      cachedUnetRun = { key: cacheKey, maskProb, centrenessProb };
     }
 
     onProgress?.("postprocess", "Building outlines");

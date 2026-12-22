@@ -50,6 +50,7 @@ type ResultsSummaryProps = {
   onDownloadDetected?: () => void;
   onDownloadValid?: () => void;
   onDownloadInvalid?: () => void;
+  showProvideFeedback?: boolean;
   disabled?: boolean;
   className?: string;
   /**
@@ -64,38 +65,35 @@ export const ResultsSummary = ({
   detectedCount,
   validCount = 0,
   invalidCount = 0,
-  // onProvideFeedback, — unused while Provide Feedback is commented out.
+  onProvideFeedback,
   onDownloadDetected,
   onDownloadValid,
   onDownloadInvalid,
+  showProvideFeedback = false,
   disabled = false,
   className,
   onCollapse,
 }: ResultsSummaryProps) => {
   const { results } = FEEDBACK_CONTENT;
 
-  // Provide Feedback is commented out for now; restore this and the two
-  // places it's rendered below to bring it back.
-  // const provideFeedbackLink = (
-  //   <button
-  //     type="button"
-  //     onClick={onProvideFeedback}
-  //     disabled={disabled}
-  //     className="flex items-center gap-1 self-end text-xs text-dark hover:text-primary disabled:opacity-50 disabled:cursor-not-allowed"
-  //   >
-  //     {results.provideFeedback}
-  //     <span aria-hidden className="text-base leading-none">
-  //       ›
-  //     </span>
-  //   </button>
-  // );
+  const provideFeedbackLink = (
+    <button
+      type="button"
+      onClick={onProvideFeedback}
+      disabled={disabled}
+      className="flex items-center gap-1 self-end text-xs text-dark hover:text-primary disabled:opacity-50 disabled:cursor-not-allowed"
+    >
+      {results.provideFeedback}
+      <span aria-hidden className="text-base leading-none">
+        ›
+      </span>
+    </button>
+  );
 
   return (
     <section className={cn("flex flex-col gap-2", className)}>
       <div className="flex items-center justify-between">
         <h3 className="text-dark font-semibold text-sm">{results.title}</h3>
-        {/* Mobile card: a collapse button here. (Provide Feedback, here on
-            desktop and at the bottom on mobile, is commented out.) */}
         {onCollapse && (
           <button
             type="button"
@@ -106,7 +104,7 @@ export const ResultsSummary = ({
             <PanelIcon className="size-5" />
           </button>
         )}
-        {/* {!onCollapse && provideFeedbackLink} */}
+        {!onCollapse && showProvideFeedback && provideFeedbackLink}
       </div>
 
       <ul className="flex flex-col gap-3 p-3 rounded-lg border border-gray-border bg-gray-white">
@@ -134,7 +132,7 @@ export const ResultsSummary = ({
           />
         )}
       </ul>
-      {/* {onCollapse && provideFeedbackLink} */}
+      {onCollapse && showProvideFeedback && provideFeedbackLink}
     </section>
   );
 };

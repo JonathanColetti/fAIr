@@ -1,5 +1,8 @@
 import type { BaseModelStacItem } from "@/features/try-fair/api/stac";
-import { matchesModelContract } from "@/features/try-fair/browser-inference/adapters/shared";
+import {
+  matchesModelContract,
+  mosaicCacheKey,
+} from "@/features/try-fair/browser-inference/adapters/shared";
 import {
   composeAffine,
   IDENTITY_AFFINE,
@@ -1674,6 +1677,11 @@ const CONVNEXT_CONTRACT_MARKERS = [
   "lundai-convnext-buildings",
 ];
 
+let cachedConvNextRun: {
+  key: string;
+  blockMaps: Map<number, Uint8Array>;
+} | null = null;
+
 export const dinov3ConvnextBuildingsAdapter: BrowserModelAdapter = {
   id: "dinov3_convnext_buildings",
   title: "DINOv3 ConvNeXt buildings",
@@ -1688,6 +1696,11 @@ export const dinov3ConvnextBuildingsAdapter: BrowserModelAdapter = {
   }) => {
     const mosaic = resampleMosaicToModelGsd(rawMosaic);
     const settings = resolveConvNextSettings(params, model);
+    const cacheKey = mosaicCacheKey(model, settings.sliding_stride, mosaic);
+    const canReuseMaps = cachedConvNextRun?.key === cacheKey;
+    const blockMapStore = canReuseMaps
+      ? cachedConvNextRun!.blockMaps
+      : new Map<number, Uint8Array>();
     const blocks = iterateBlocks(mosaic.height, mosaic.width);
     const features: GeoJSON.Feature[] = [];
 
@@ -1711,40 +1724,47 @@ export const dinov3ConvnextBuildingsAdapter: BrowserModelAdapter = {
       );
       if (!cropped.covered.some((v) => v > 0)) continue;
 
-      const maps = await predictConvNextMaps(
-        runner,
-        cropped.rgb,
-        bh,
-        bw,
-        settings.sliding_stride,
-        signal,
-        (done, total) => {
-          const blockSuffix =
-            blocks.length > 1 ? ` (block ${bIdx + 1}/${blocks.length})` : "";
-          onProgress?.(
-            "run",
-            `Running model in browser (${done}/${total} windows)${blockSuffix}`,
-          );
-        },
-      );
-
-      // Mask out un-imaged pixels (missing 404 edge tiles) on the 2× interior/perimeter maps.
+      let maps = blockMapStore.get(bIdx);
       const mapH = 2 * bh;
       const mapW = 2 * bw;
       const mapPlane = mapH * mapW;
-      for (let mr = 0; mr < mapH; mr++) {
-        const sr = mr >> 1;
-        const covRow = sr * bw;
-        const mapRow = mr * mapW;
-        for (let mc = 0; mc < mapW; mc++) {
-          if (!cropped.covered[covRow + (mc >> 1)]) {
-            maps[mapRow + mc] = 0;
-            maps[mapPlane + mapRow + mc] = 0;
+
+      if (!maps) {
+        maps = await predictConvNextMaps(
+          runner,
+          cropped.rgb,
+          bh,
+          bw,
+          settings.sliding_stride,
+          signal,
+          (done, total) => {
+            const blockSuffix =
+              blocks.length > 1 ? ` (block ${bIdx + 1}/${blocks.length})` : "";
+            onProgress?.(
+              "run",
+              `Running the model (${done}/${total})${blockSuffix}`,
+            );
+          },
+        );
+
+        // Zero out un-imaged pixels (missing 404 edge tiles) on the 2x interior/perimeter maps.
+        for (let mr = 0; mr < mapH; mr++) {
+          const sr = mr >> 1;
+          const covRow = sr * bw;
+          const mapRow = mr * mapW;
+          for (let mc = 0; mc < mapW; mc++) {
+            if (!cropped.covered[covRow + (mc >> 1)]) {
+              maps[mapRow + mc] = 0;
+              maps[mapPlane + mapRow + mc] = 0;
+            }
           }
         }
+        blockMapStore.set(bIdx, maps);
+      } else {
+        onProgress?.("run", "Reusing model output");
       }
 
-      onProgress?.("postprocess", "Vectorizing building outlines");
+      onProgress?.("postprocess", "Building outlines");
       const mapToMosaic: AffineTransform = composeAffine(
         translateAffine(rc0, rr0),
         scaleAffine(0.5),
@@ -1773,6 +1793,10 @@ export const dinov3ConvnextBuildingsAdapter: BrowserModelAdapter = {
           },
         });
       }
+    }
+
+    if (!canReuseMaps) {
+      cachedConvNextRun = { key: cacheKey, blockMaps: blockMapStore };
     }
 
     return {

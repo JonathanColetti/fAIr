@@ -6,6 +6,7 @@ export * from "./onnx-session";
 export * from "./registry";
 export * from "./engine";
 export * from "./run-browser-predict";
+export * from "./postprocess";
 export { dinov3ConvnextBuildingsAdapter } from "./adapters/dinov3-convnext-buildings";
 export { unetEffb4BuildingsAdapter } from "./adapters/unet-effb4-buildings";
 export { chesapeakeRscV2Adapter } from "./adapters/chesapeake-rsc-v2";

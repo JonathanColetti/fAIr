@@ -1,23 +1,20 @@
 import { BBOX } from "@/types";
 import { num2deg } from "@/utils/geo/geometry-utils";
 import { getGridSpec } from "@/features/try-fair/utils/common";
+import {
+  accurateRingCentroid,
+  lineStringMidpoint,
+} from "@/features/try-fair/browser-inference/postprocess";
 
 /**
- * Returns the centroid of a single exterior ring (array of [lon, lat] positions).
+ * Returns the geometric centroid of a single exterior ring (array of [lon, lat] positions).
  */
-export const ringCentroid = (ring: number[][]): [number, number] => {
-  const pts = ring.slice(0, -1); // drop the closing duplicate
-  const sumX = pts.reduce((s, c) => s + c[0], 0);
-  const sumY = pts.reduce((s, c) => s + c[1], 0);
-  return [sumX / pts.length, sumY / pts.length];
-};
+export const ringCentroid = (ring: number[][]): [number, number] =>
+  accurateRingCentroid(ring);
 
 /**
- * Returns exactly ONE centroid per feature regardless of geometry type.
- * - Point        → the coordinate itself
- * - Polygon      → centroid of the exterior ring
- * - MultiPolygon → centroid computed across ALL sub-polygon exterior rings
- *                  (one representative point for the whole shape)
+ * One centroid per feature: the point itself for Points, area-weighted ring
+ * centroid for Polygons/MultiPolygons, and half-length midpoint for LineStrings.
  */
 export const featureCentroid = (
   feature: GeoJSON.Feature,
@@ -29,9 +26,16 @@ export const featureCentroid = (
     return ring.length ? ringCentroid(ring) : null;
   }
   if (geom.type === "MultiPolygon") {
-    // Flatten exterior rings of all sub-polygons into one pool of coordinates
     const allCoords = geom.coordinates.flatMap((poly) => poly[0]);
     return allCoords.length ? ringCentroid(allCoords) : null;
+  }
+  if (geom.type === "LineString") {
+    return lineStringMidpoint(geom.coordinates);
+  }
+  if (geom.type === "MultiLineString") {
+    return geom.coordinates[0]?.length
+      ? lineStringMidpoint(geom.coordinates[0])
+      : null;
   }
   return null;
 };

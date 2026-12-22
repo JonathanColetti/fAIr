@@ -175,6 +175,7 @@ export const TryFairPredictionsLayer = ({
       map.addSource(SOURCE_ID, {
         type: "geojson",
         data: predictions,
+        generateId: true,
       });
       map.addLayer({
         id: FILL_LAYER,
@@ -205,6 +206,7 @@ export const TryFairPredictionsLayer = ({
         map.addSource(POINT_SOURCE_ID, {
           type: "geojson",
           data: toPointCollection(predictions),
+          generateId: true,
         });
       }
       map.addLayer({

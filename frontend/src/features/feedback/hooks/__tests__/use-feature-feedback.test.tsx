@@ -212,4 +212,35 @@ describe("useFeatureFeedback", () => {
     rerender({ predictions: makePredictions(2) });
     expect(result.current.selectedId).toBeNull();
   });
+
+  it("supports local in-memory verdicts for unauthenticated browser inference runs", async () => {
+    const client = new QueryClient();
+    const wrapper = ({ children }: PropsWithChildren) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+    const { result, rerender } = renderHook(
+      ({ predictions }) =>
+        useFeatureFeedback(predictions, null, { localOnly: true }),
+      { initialProps: { predictions: makePredictions(3) }, wrapper },
+    );
+
+    await act(() => result.current.toggleVerdict(0, FeatureVerdict.VALID));
+    await act(() => result.current.toggleVerdict(2, FeatureVerdict.INVALID));
+
+    expect(createMock).not.toHaveBeenCalled();
+    expect(result.current.verdicts).toEqual({
+      0: FeatureVerdict.VALID,
+      2: FeatureVerdict.INVALID,
+    });
+    expect(result.current.validFeatures.features).toHaveLength(1);
+    expect(result.current.invalidFeatures.features).toHaveLength(1);
+
+    // Clicking active thumb again clears the mark
+    await act(() => result.current.toggleVerdict(0, FeatureVerdict.VALID));
+    expect(result.current.verdicts).toEqual({ 2: FeatureVerdict.INVALID });
+
+    // New prediction run clears local marks
+    rerender({ predictions: makePredictions(3) });
+    expect(result.current.verdicts).toEqual({});
+  });
 });

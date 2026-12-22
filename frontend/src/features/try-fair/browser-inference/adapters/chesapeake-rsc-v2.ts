@@ -1,4 +1,7 @@
-import { matchesModelContract } from "@/features/try-fair/browser-inference/adapters/shared";
+import {
+  matchesModelContract,
+  mosaicCacheKey,
+} from "@/features/try-fair/browser-inference/adapters/shared";
 import {
   applyAffine,
   epsg3857ToLonLat,
@@ -536,6 +539,11 @@ export const traceRoadCenterlines = (
 
 const CHESAPEAKE_MARKERS = ["chesapeake_rsc_v2", "chesapeake-rsc-v2"];
 
+let cachedChesapeakeRun: {
+  key: string;
+  probability: Float32Array;
+} | null = null;
+
 export const chesapeakeRscV2Adapter: BrowserModelAdapter = {
   id: "chesapeake_rsc_v2",
   title: "ChesapeakeRSC v2 roads",
@@ -563,16 +571,25 @@ export const chesapeakeRscV2Adapter: BrowserModelAdapter = {
     const mosaic = resampleMosaicToModelGsd(rawMosaic, {
       targetGsdM: ROAD_GSD_M,
     });
-    const probability = await blendRoadProbabilities(
-      runner,
-      mosaic.rgb,
-      mosaic.covered,
-      mosaic.height,
-      mosaic.width,
-      signal,
-      (done, total) =>
-        onProgress?.("run", `Running the model (${done}/${total})`),
-    );
+    const cacheKey = mosaicCacheKey(model, "0.6m", mosaic);
+
+    let probability: Float32Array;
+    if (cachedChesapeakeRun?.key === cacheKey) {
+      onProgress?.("run", "Reusing model output");
+      probability = cachedChesapeakeRun.probability;
+    } else {
+      probability = await blendRoadProbabilities(
+        runner,
+        mosaic.rgb,
+        mosaic.covered,
+        mosaic.height,
+        mosaic.width,
+        signal,
+        (done, total) =>
+          onProgress?.("run", `Running the model (${done}/${total})`),
+      );
+      cachedChesapeakeRun = { key: cacheKey, probability };
+    }
 
     onProgress?.("postprocess", "Tracing roads");
     const { ridges, smoothed } = detectProbabilityRidges(

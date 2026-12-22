@@ -1,4 +1,5 @@
 import type { BaseModelStacItem } from "@/features/try-fair/api/stac";
+import type { TileMosaic } from "@/features/try-fair/browser-inference/types";
 
 export const expit = (x: number): number => {
   if (x >= 0) {
@@ -35,4 +36,21 @@ export const matchesModelContract = (
   return markers.some((marker) =>
     lowered.some((text) => text.includes(marker)),
   );
+};
+
+/** Fingerprint for reusing raw neural-network output maps when only vectorization thresholds change. */
+export const mosaicCacheKey = (
+  model: BaseModelStacItem,
+  variant: string | number,
+  mosaic: TileMosaic,
+): string => {
+  const modelKey = model.assets.model?.href ?? model.id;
+  const { rgb, width, height, zoom, minTileX, minTileY } = mosaic;
+  let hash = 2166136261;
+  const step = Math.max(1, Math.floor(rgb.length / 256));
+  for (let i = 0; i < rgb.length; i += step) {
+    hash ^= rgb[i];
+    hash = Math.imul(hash, 16777619);
+  }
+  return `${modelKey}:${variant}:${width}x${height}:z${zoom}:${minTileX},${minTileY}:${hash >>> 0}`;
 };

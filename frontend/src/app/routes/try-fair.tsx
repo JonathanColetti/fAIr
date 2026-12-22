@@ -26,7 +26,13 @@ import type { PreviewArea } from "@/features/try-fair/components/imagery/model-i
 import { MapLargeAreaModal } from "@/features/try-fair/components/start-mapping/map-large-area-modal";
 import { useFairPredict } from "@/features/try-fair/hooks/use-fair-predict";
 import { useBrowserInference } from "@/features/try-fair/hooks/use-browser-inference";
-import { isBrowserModelCached } from "@/features/try-fair/browser-inference";
+import {
+  applyBrowserPostProcessing,
+  type BrowserPostProcessConfig,
+  DEFAULT_BROWSER_POSTPROCESS_CONFIG,
+  isBrowserModelCached,
+  isDefaultBrowserPostProcess,
+} from "@/features/try-fair/browser-inference";
 import { BrowserModelPickerDialog } from "@/features/try-fair/components/model-picker/browser-model-picker-dialog";
 import { findImageryPresetByUrl } from "@/features/try-fair/constants/imagery-presets";
 import { countPredictionRun } from "@/features/try-fair/api/prediction-runs";
@@ -118,6 +124,9 @@ import {
 import { PredictionHistoryPanel } from "@/features/try-fair/components/prediction-history-panel";
 import {
   FeatureFeedbackLayer,
+  FeedbackAction,
+  type FeedbackFormValues,
+  FeedbackRating,
   FeedbackSentModal,
   ProvideFeedbackModal,
   MobileResultsPanel,
@@ -126,6 +135,7 @@ import {
   type FeatureFeedbackContext,
   useFeedbackFlow,
 } from "@/features/feedback";
+import { createFeatureFeedback } from "@/features/feedback/api/feedback";
 import { getDownloadData } from "@/features/try-fair/components/start-mapping/export-map-results";
 import { geoJSONDowloader } from "@/utils/geo/geo-utils";
 import type {
@@ -477,12 +487,16 @@ export const TryFairPage = ({
   const [latestGridZoom, setLatestGridZoom] = useState<number | null>(
     initialProject?.state.zoom ?? null,
   );
+  const [browserPostProcess, setBrowserPostProcess] =
+    useState<BrowserPostProcessConfig>(DEFAULT_BROWSER_POSTPROCESS_CONFIG);
   const paramValues = useMemo(
     () => ({ ...defaultParamValues, ...parameterOverrides }),
     [defaultParamValues, parameterOverrides],
   );
   const isParametersDefault =
-    hasDefaultParameters && Object.keys(parameterOverrides).length === 0;
+    hasDefaultParameters &&
+    Object.keys(parameterOverrides).length === 0 &&
+    (!isRunningInBrowser || isDefaultBrowserPostProcess(browserPostProcess));
 
   const previousMappingModel = useRef(initialProject?.state.model.id);
   useEffect(() => {
@@ -760,6 +774,7 @@ export const TryFairPage = ({
   const handleResetAllParameters = useCallback(() => {
     resetParameters();
     resetParameterOverrides();
+    setBrowserPostProcess(DEFAULT_BROWSER_POSTPROCESS_CONFIG);
   }, [resetParameterOverrides, resetParameters]);
 
   const handleBBoxChange = useCallback(
@@ -1183,12 +1198,21 @@ export const TryFairPage = ({
     });
   };
 
-  // Feedback (Results card, per-feature marking, feedback modals) is for
-  // signed-in users, except on experimental models, which keep the legend.
+  // Feedback (Results card, per-feature marking, feedback modals) is available
+  // for signed-in users and for in-browser ONNX runs, except on experimental models.
+  const isBrowserResult = Boolean(predictResult?.runInBrowser);
+  const displayedPredictions = useMemo(
+    () =>
+      isBrowserResult
+        ? applyBrowserPostProcessing(predictions, browserPostProcess)
+        : predictions,
+    [isBrowserResult, predictions, browserPostProcess],
+  );
   const isExperimentalModel = isExperimentalCategory(
     modelForMapping?.properties["fair:category"],
   );
-  const isFeedbackEnabled = isAuthenticated && !isExperimentalModel;
+  const isFeedbackEnabled =
+    (isAuthenticated || isBrowserResult) && !isExperimentalModel;
 
   // Saved projects keep only the runs small enough to store, and an active
   // run only if it's one of those.
@@ -1204,7 +1228,7 @@ export const TryFairPage = ({
 
   const feedbackContext = useMemo<FeatureFeedbackContext | null>(
     () =>
-      isFeedbackEnabled && predictResult && user
+      isFeedbackEnabled && isAuthenticated && predictResult && user
         ? {
             stacId: predictResult.modelId,
             bbox: predictResult.bbox,
@@ -1214,29 +1238,121 @@ export const TryFairPage = ({
               zoom: predictResult.gridZoom,
               resolution: predictResult.resolution,
               image_uri: predictResult.imageUri,
+              ...(predictResult.runInBrowser
+                ? { inference_mode: "browser" }
+                : {}),
             },
           }
         : null,
-    [isFeedbackEnabled, predictResult, user?.osm_id],
+    [isFeedbackEnabled, isAuthenticated, predictResult, user?.osm_id],
   );
 
-  const feedbackFlow = useFeedbackFlow();
-  const featureFeedback = useFeatureFeedback(predictions, feedbackContext);
+  const featureFeedback = useFeatureFeedback(
+    displayedPredictions,
+    feedbackContext,
+    {
+      localOnly: !isAuthenticated && isBrowserResult,
+    },
+  );
   const mapWrapperRef = useRef<HTMLDivElement>(null);
   const { validFeatures, invalidFeatures } = featureFeedback;
 
+  const submitRunFeedback = useCallback(
+    async (values: FeedbackFormValues) => {
+      if (!predictResult) return;
+      const [w, s, e, n] = predictResult.bbox;
+      const aoiGeometry: GeoJSON.Polygon = {
+        type: "Polygon",
+        coordinates: [
+          [
+            [w, s],
+            [e, s],
+            [e, n],
+            [w, n],
+            [w, s],
+          ],
+        ],
+      };
+      const config = {
+        ...predictResult.params,
+        zoom: predictResult.gridZoom,
+        resolution: predictResult.resolution,
+        image_uri: predictResult.imageUri,
+        inference_mode: predictResult.runInBrowser ? "browser" : "api",
+        rating: values.rating,
+        detected_count: displayedPredictions?.features.length ?? 0,
+        valid_count: validFeatures.features.length,
+        invalid_count: invalidFeatures.features.length,
+        postprocess_centroid: browserPostProcess.centroid,
+        postprocess_orthogonalize: browserPostProcess.orthogonalize,
+        postprocess_simplify_m: browserPostProcess.simplifyToleranceM,
+        postprocess_min_area_sqm: browserPostProcess.minAreaSqm,
+      };
+      const action =
+        values.rating === FeedbackRating.BAD
+          ? FeedbackAction.REJECT
+          : FeedbackAction.ACCEPT;
+
+      if (isAuthenticated && user) {
+        try {
+          await createFeatureFeedback({
+            stacId: predictResult.modelId,
+            geometry: aoiGeometry,
+            action,
+            comments: values.comment,
+            config,
+          });
+        } catch (error) {
+          showErrorToast(error);
+          throw error;
+        }
+        return;
+      }
+
+      try {
+        const key = "fair-browser-feedback";
+        const prev = JSON.parse(localStorage.getItem(key) ?? "[]") as unknown[];
+        const next = [
+          {
+            stacId: predictResult.modelId,
+            bbox: predictResult.bbox,
+            action,
+            comments: values.comment,
+            config,
+            createdAt: new Date().toISOString(),
+          },
+          ...(Array.isArray(prev) ? prev : []),
+        ].slice(0, 50);
+        localStorage.setItem(key, JSON.stringify(next));
+      } catch {
+        // Ignore storage quota or private-browsing failures.
+      }
+    },
+    [
+      browserPostProcess,
+      displayedPredictions?.features.length,
+      invalidFeatures.features.length,
+      isAuthenticated,
+      predictResult,
+      user,
+      validFeatures.features.length,
+    ],
+  );
+
+  const feedbackFlow = useFeedbackFlow({ submitFeedback: submitRunFeedback });
+
   const handleDownloadDetected = useCallback(() => {
-    if (!predictions) return;
+    if (!displayedPredictions) return;
     geoJSONDowloader(
       getDownloadData(
-        predictions,
+        displayedPredictions,
         outputType,
         predictionBBox,
         predictionGridZoom,
       ),
       `fair-predictions-${outputType.toLowerCase()}`,
     );
-  }, [predictions, outputType, predictionBBox, predictionGridZoom]);
+  }, [displayedPredictions, outputType, predictionBBox, predictionGridZoom]);
 
   const handleDownloadValid = useCallback(
     () => geoJSONDowloader(validFeatures, "fair-predictions-valid"),
@@ -1249,9 +1365,9 @@ export const TryFairPage = ({
 
   // Shared by the desktop Results card and the mobile Results panel.
   const resultsProps =
-    isFeedbackEnabled && predictions
+    isFeedbackEnabled && displayedPredictions
       ? {
-          detectedCount: predictions.features.length,
+          detectedCount: displayedPredictions.features.length,
           validCount: validFeatures.features.length,
           invalidCount: invalidFeatures.features.length,
           onProvideFeedback: feedbackFlow.openFeedback,
@@ -1263,16 +1379,17 @@ export const TryFairPage = ({
           onDownloadInvalid: invalidFeatures.features.length
             ? handleDownloadInvalid
             : undefined,
+          showProvideFeedback: isBrowserResult,
           disabled: isPredicting,
         }
       : null;
 
   // Sync prediction state into the global store so the navbar Export button can access it.
   useEffect(() => {
-    setPredictionsInStore(predictions);
+    setPredictionsInStore(displayedPredictions);
     setPredictionBBoxInStore(predictionBBox);
     setPredictionGridZoomInStore(predictionGridZoom);
-  }, [predictions, predictionBBox, predictionGridZoom]);
+  }, [displayedPredictions, predictionBBox, predictionGridZoom]);
 
   return (
     <>
@@ -1339,7 +1456,7 @@ export const TryFairPage = ({
           }}
           recentImageries={recentImageries}
           onClearRecentImageries={clearRecentImageries}
-          hasProgress={Boolean(predictions)}
+          hasProgress={Boolean(displayedPredictions)}
           onApplyRecentImagery={(entry) => {
             setStagedImagery(null);
             handleApplyRecentImagery(entry);
@@ -1514,12 +1631,14 @@ export const TryFairPage = ({
               tileLoading={tileLoading}
               tileServiceValid={tileServiceTypeValidity.valid}
               onBBoxChange={handleBBoxChange}
-              predictions={predictions}
+              predictions={displayedPredictions}
               predictionBBox={predictionBBox}
               predictionGridZoom={predictionGridZoom}
               hasNoResults={
                 !isPredicting &&
-                Boolean(predictions && !predictions.features.length)
+                Boolean(
+                  displayedPredictions && !displayedPredictions.features.length,
+                )
               }
               imageryCenter={keptCenter ?? restoredCenter ?? imageryCenter}
               resolution={resolution}
@@ -1552,11 +1671,13 @@ export const TryFairPage = ({
             <FeatureFeedbackLayer
               map={map}
               containerRef={mapWrapperRef}
-              predictions={predictions}
+              predictions={displayedPredictions}
               feedback={featureFeedback}
               enabled={
                 isFeedbackEnabled &&
-                outputType === TryFairMapOutputType.POLYGON &&
+                (outputType === TryFairMapOutputType.POLYGON ||
+                  (isBrowserResult &&
+                    outputType === TryFairMapOutputType.POINTS)) &&
                 !isPredicting
               }
             />
@@ -1598,6 +1719,8 @@ export const TryFairPage = ({
                 onRunInBrowserChange={setRunInBrowser}
                 isBrowserModelCached={cachedModelFlag}
                 onOpenBrowserModelPicker={openBrowserModelPicker}
+                browserPostProcess={browserPostProcess}
+                onBrowserPostProcessChange={setBrowserPostProcess}
               />
               {resultsProps && (
                 <div className="shadow-lg rounded-lg">
@@ -1666,6 +1789,8 @@ export const TryFairPage = ({
                     onRunInBrowserChange={setRunInBrowser}
                     isBrowserModelCached={cachedModelFlag}
                     onOpenBrowserModelPicker={openBrowserModelPicker}
+                    browserPostProcess={browserPostProcess}
+                    onBrowserPostProcessChange={setBrowserPostProcess}
                   />
                 </div>
               </MapBottomSheet>

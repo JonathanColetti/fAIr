@@ -10,8 +10,12 @@ import {
 } from "@/features/feedback/utils/feature-feedback";
 import { FeatureVerdict } from "@/features/feedback/types";
 
-/** The predictions fill layer drawn by TryFairPredictionsLayer (polygon output). */
-const PREDICTIONS_FILL_LAYER = "try-fair-predictions-fill";
+/** Interactive prediction layers drawn by TryFairPredictionsLayer (polygons, lines, points). */
+const INTERACTIVE_PREDICTION_LAYERS = [
+  "try-fair-predictions-fill",
+  "try-fair-predictions-outline",
+  "try-fair-predictions-circle",
+];
 
 /** Pointer travel (px) above which a press counts as a drag, not a click. */
 const CLICK_TOLERANCE_PX = 5;
@@ -25,6 +29,7 @@ const INVALID_COLOR =
   PREDICTED_LAYER_STATUS_COLORS[PredictedFeatureStatus.REJECTED];
 const FILL_LAYER = `${SOURCE_ID}-fill`;
 const LINE_LAYER = `${SOURCE_ID}-line`;
+const CIRCLE_LAYER = `${SOURCE_ID}-circle`;
 
 const statusColor = (
   selected: string,
@@ -41,6 +46,7 @@ const statusColor = (
 ];
 
 const removeOverlay = (map: Map) => {
+  if (map.getLayer(CIRCLE_LAYER)) map.removeLayer(CIRCLE_LAYER);
   if (map.getLayer(LINE_LAYER)) map.removeLayer(LINE_LAYER);
   if (map.getLayer(FILL_LAYER)) map.removeLayer(FILL_LAYER);
   if (map.getSource(SOURCE_ID)) map.removeSource(SOURCE_ID);
@@ -99,6 +105,7 @@ export const FeatureFeedbackLayer = ({
         id: FILL_LAYER,
         type: "fill",
         source: SOURCE_ID,
+        filter: ["==", ["geometry-type"], "Polygon"],
         paint: {
           "fill-color": statusColor("#05DEFF", VALID_COLOR, INVALID_COLOR),
           "fill-opacity": 0.25,
@@ -113,9 +120,22 @@ export const FeatureFeedbackLayer = ({
           "line-width": 2,
         },
       });
+      map.addLayer({
+        id: CIRCLE_LAYER,
+        type: "circle",
+        source: SOURCE_ID,
+        filter: ["==", ["geometry-type"], "Point"],
+        paint: {
+          "circle-radius": 6,
+          "circle-color": statusColor("#05DEFF", VALID_COLOR, INVALID_COLOR),
+          "circle-stroke-color": "#ffffff",
+          "circle-stroke-width": 2,
+        },
+      });
     }
     map.moveLayer(FILL_LAYER);
     map.moveLayer(LINE_LAYER);
+    map.moveLayer(CIRCLE_LAYER);
   }, [map, overlay]);
 
   useEffect(() => {
@@ -161,11 +181,15 @@ export const FeatureFeedbackLayer = ({
         e.clientX - rect.left,
         e.clientY - rect.top,
       ];
-      const hit = map.getLayer(PREDICTIONS_FILL_LAYER)
-        ? map.queryRenderedFeatures(point, {
-            layers: [PREDICTIONS_FILL_LAYER],
-          })[0]
-        : undefined;
+      const activeLayers = INTERACTIVE_PREDICTION_LAYERS.filter((layerId) =>
+        Boolean(map.getLayer(layerId)),
+      );
+      const hit =
+        activeLayers.length > 0
+          ? map.queryRenderedFeatures(point, {
+              layers: activeLayers,
+            })[0]
+          : undefined;
       select(typeof hit?.id === "number" ? hit.id : null);
     };
 

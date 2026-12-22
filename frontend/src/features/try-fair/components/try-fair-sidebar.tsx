@@ -52,6 +52,8 @@ import type { AdvancedSettings } from "@/features/try-fair/hooks/use-try-fair-pa
 import { DropDown } from "@/components/ui/dropdown";
 import type { SlDropdownType } from "@/types";
 import { useAuth } from "@/app/providers/auth-provider";
+import { BrowserPostProcessControls } from "@/features/try-fair/components/browser-postprocess-controls";
+import type { BrowserPostProcessConfig } from "@/features/try-fair/browser-inference/postprocess";
 
 type TryFairSidebarProps = {
   selectedModel: BaseModelStacItem | null;
@@ -89,6 +91,8 @@ type TryFairSidebarProps = {
   onRunInBrowserChange?: (enabled: boolean) => void;
   isBrowserModelCached?: boolean;
   onOpenBrowserModelPicker?: () => void;
+  browserPostProcess?: BrowserPostProcessConfig;
+  onBrowserPostProcessChange?: (config: BrowserPostProcessConfig) => void;
 };
 
 export const TryFairSidebar = ({
@@ -124,6 +128,8 @@ export const TryFairSidebar = ({
   onRunInBrowserChange,
   isBrowserModelCached = false,
   onOpenBrowserModelPicker,
+  browserPostProcess,
+  onBrowserPostProcessChange,
 }: TryFairSidebarProps) => {
   const { isSmallViewport } = useScreenSize();
   const { mappingMode } = useTryFairParams();
@@ -141,6 +147,9 @@ export const TryFairSidebar = ({
   const supportsPolygon = selectedModel
     ? hasPolygonOutput(selectedModel)
     : true;
+  const isLineModel = Boolean(
+    selectedModel?.properties.keywords?.includes("line"),
+  );
   const confidenceParam = inferenceParams.find(
     (param) => param.key === "confidence_threshold",
   );
@@ -562,6 +571,16 @@ export const TryFairSidebar = ({
             ))}
           </div>
         </div>
+
+        {runInBrowser && browserPostProcess && onBrowserPostProcessChange && (
+          <BrowserPostProcessControls
+            config={browserPostProcess}
+            onChange={onBrowserPostProcessChange}
+            supportsPolygon={supportsPolygon}
+            isLineModel={isLineModel}
+            disabled={isPredicting}
+          />
+        )}
 
         {hasAdvancedSettings && isAdvancedMode && isSmallViewport && (
           <>

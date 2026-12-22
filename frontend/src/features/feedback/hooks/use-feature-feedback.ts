@@ -40,27 +40,31 @@ const ACTION_TO_VERDICT = {
   [FeedbackAction.REJECT]: FeatureVerdict.INVALID,
 };
 
+export type UseFeatureFeedbackOptions = {
+  /** Keep marks in React state when signed out (used for browser predictions). */
+  localOnly?: boolean;
+};
+
 /**
  * 👍/👎 marks on predicted features.
  *
- * The backend is the source of truth: the user's saved feedback for this
- * run is fetched and matched to the predicted features by geometry. That
- * gives each feature its colour and the saved record to update or delete.
- *
- * A click saves straight away (create, change or delete the record), then
- * refetches the saved list. While that happens, `saving` shows the new mark
- * so the map responds immediately. One save runs at a time.
+ * When `context` is set, saved feedback is fetched from the backend and matched
+ * to predicted features by geometry. When `context` is null and `localOnly` is
+ * set, marks live in memory for the current run.
  */
 export const useFeatureFeedback = (
   predictions: GeoJSON.FeatureCollection | null,
   context: FeatureFeedbackContext | null,
+  options?: UseFeatureFeedbackOptions,
 ) => {
   const queryClient = useQueryClient();
   const { mutateAsync: createFeedback } = useCreateFeatureFeedback();
   const { mutateAsync: updateFeedback } = useUpdateFeatureFeedback();
   const { mutateAsync: deleteFeedback } = useDeleteFeatureFeedback();
 
+  const isLocalMode = context === null && Boolean(options?.localOnly);
   const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [localVerdicts, setLocalVerdicts] = useState<FeatureVerdicts>({});
   const [saving, setSaving] = useState<{
     id: number;
     verdict: FeatureVerdict | undefined;
@@ -70,6 +74,7 @@ export const useFeatureFeedback = (
   useEffect(() => {
     setSelectedId(null);
     setSaving(null);
+    setLocalVerdicts({});
   }, [predictions]);
 
   // 1. The user's saved feedback for this run.
@@ -90,6 +95,7 @@ export const useFeatureFeedback = (
 
   // 3. The marks to draw: saved ones, plus the one being saved right now.
   const verdicts = useMemo<FeatureVerdicts>(() => {
+    if (isLocalMode) return localVerdicts;
     const next: FeatureVerdicts = {};
     recordByFeature.forEach((record, id) => {
       next[id] = ACTION_TO_VERDICT[record.properties.action];
@@ -97,12 +103,27 @@ export const useFeatureFeedback = (
     if (saving?.verdict) next[saving.id] = saving.verdict;
     else if (saving) delete next[saving.id];
     return next;
-  }, [recordByFeature, saving]);
+  }, [isLocalMode, localVerdicts, recordByFeature, saving]);
 
   /** 👍/👎 on a feature. Choosing the active one again clears it. */
   const toggleVerdict = async (id: number, verdict: FeatureVerdict) => {
     const geometry = predictions?.features[id]?.geometry;
-    if (!context || !geometry || saving) return;
+    if (!geometry || saving) return;
+
+    if (isLocalMode) {
+      setLocalVerdicts((prev) => {
+        const next = { ...prev };
+        if (next[id] === verdict) {
+          delete next[id];
+        } else {
+          next[id] = verdict;
+        }
+        return next;
+      });
+      return;
+    }
+
+    if (!context) return;
 
     const next = verdicts[id] === verdict ? undefined : verdict;
     const recordId = recordByFeature.get(id)?.properties.id;

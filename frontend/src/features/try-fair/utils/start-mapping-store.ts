@@ -1,4 +1,5 @@
 import { ModelType, TryFairMapOutputType } from "@/enums";
+import type { BaseModelStacItem } from "@/features/try-fair/api/stac";
 import { ImagerySelection } from "@/features/try-fair/types/imagery-types";
 import { BBOX } from "@/types";
 import { create } from "zustand";
@@ -32,6 +33,12 @@ type IStartMappingStore = {
   setPredictionGridZoom: (zoom: number | null) => void;
   outputType: TryFairMapOutputType;
   setOutputType: (type: TryFairMapOutputType) => void;
+  exportModel: BaseModelStacItem | null;
+  setExportModel: (model: BaseModelStacItem | null) => void;
+  exportImageryName: string;
+  setExportImageryName: (name: string) => void;
+  exportImageryUrl: string;
+  setExportImageryUrl: (url: string) => void;
 };
 
 export const useStartMappingStore = create<IStartMappingStore>((set) => ({
@@ -61,4 +68,10 @@ export const useStartMappingStore = create<IStartMappingStore>((set) => ({
   setPredictionGridZoom: (predictionGridZoom) => set({ predictionGridZoom }),
   outputType: TryFairMapOutputType.POLYGON,
   setOutputType: (outputType) => set({ outputType }),
+  exportModel: null,
+  setExportModel: (exportModel) => set({ exportModel }),
+  exportImageryName: "",
+  setExportImageryName: (exportImageryName) => set({ exportImageryName }),
+  exportImageryUrl: "",
+  setExportImageryUrl: (exportImageryUrl) => set({ exportImageryUrl }),
 }));

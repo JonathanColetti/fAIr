@@ -42,6 +42,13 @@ const ResultRow = ({
   );
 };
 
+export type ResultsExportActions = {
+  onOpenJosm: () => void;
+  onDownloadOsm: () => void;
+  onOpenMapSwipe: () => void;
+  onOpenHdx: () => void;
+};
+
 type ResultsSummaryProps = {
   detectedCount: number;
   validCount?: number;
@@ -50,6 +57,7 @@ type ResultsSummaryProps = {
   onDownloadDetected?: () => void;
   onDownloadValid?: () => void;
   onDownloadInvalid?: () => void;
+  exportActions?: ResultsExportActions;
   showProvideFeedback?: boolean;
   disabled?: boolean;
   className?: string;
@@ -69,6 +77,7 @@ export const ResultsSummary = ({
   onDownloadDetected,
   onDownloadValid,
   onDownloadInvalid,
+  exportActions,
   showProvideFeedback = false,
   disabled = false,
   className,
@@ -132,6 +141,47 @@ export const ResultsSummary = ({
           />
         )}
       </ul>
+
+      {exportActions && detectedCount > 0 && (
+        <div
+          aria-label="Export and share destinations"
+          className="grid grid-cols-4 gap-1.5"
+        >
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={exportActions.onOpenJosm}
+            className="rounded-md border border-gray-border bg-gray-white px-2 py-1 text-[11px] font-medium text-dark hover:bg-off-white disabled:opacity-50"
+          >
+            JOSM
+          </button>
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={exportActions.onDownloadOsm}
+            className="rounded-md border border-gray-border bg-gray-white px-2 py-1 text-[11px] font-medium text-dark hover:bg-off-white disabled:opacity-50"
+          >
+            .osm
+          </button>
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={exportActions.onOpenMapSwipe}
+            className="rounded-md border border-gray-border bg-gray-white px-2 py-1 text-[11px] font-medium text-dark hover:bg-off-white disabled:opacity-50"
+          >
+            MapSwipe
+          </button>
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={exportActions.onOpenHdx}
+            className="rounded-md border border-gray-border bg-gray-white px-2 py-1 text-[11px] font-medium text-dark hover:bg-off-white disabled:opacity-50"
+          >
+            HDX
+          </button>
+        </div>
+      )}
+
       {onCollapse && showProvideFeedback && provideFeedbackLink}
     </section>
   );

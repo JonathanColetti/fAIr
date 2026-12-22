@@ -29,6 +29,10 @@ export const MobileMapToolbar = () => {
   const {
     hasPredictions,
     downloadResults,
+    downloadOsmResults,
+    openInJosm,
+    openMapSwipeExport,
+    openHdxExport,
     mapLargeArea,
     share,
     togglePredictionHistory,
@@ -44,6 +48,46 @@ export const MobileMapToolbar = () => {
       onClick: downloadResults,
       disabled: !hasPredictions,
     },
+    ...(downloadOsmResults
+      ? [
+          {
+            label: "Download OSM XML",
+            Icon: CloudDownloadIcon,
+            onClick: downloadOsmResults,
+            disabled: !hasPredictions,
+          },
+        ]
+      : []),
+    ...(openInJosm
+      ? [
+          {
+            label: "Open in JOSM",
+            Icon: MapIcon,
+            onClick: () => void openInJosm(),
+            disabled: !hasPredictions,
+          },
+        ]
+      : []),
+    ...(openMapSwipeExport
+      ? [
+          {
+            label: "Share to MapSwipe",
+            Icon: ShareIcon,
+            onClick: openMapSwipeExport,
+            disabled: !hasPredictions,
+          },
+        ]
+      : []),
+    ...(openHdxExport
+      ? [
+          {
+            label: "Share to HDX",
+            Icon: ShareIcon,
+            onClick: openHdxExport,
+            disabled: !hasPredictions,
+          },
+        ]
+      : []),
     { label: "Share", Icon: ShareIcon, onClick: share },
     {
       label: "Prediction history",

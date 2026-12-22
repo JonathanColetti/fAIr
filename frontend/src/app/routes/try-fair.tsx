@@ -90,6 +90,7 @@ import {
   getGeoJSONFeatureBounds,
   getTileServerTypeFromURL,
   showErrorToast,
+  showSuccessToast,
   showWarningToast,
 } from "@/utils";
 import type { EvaluationArea } from "@/features/try-fair/components/model-picker/model-card-extras";
@@ -137,6 +138,13 @@ import {
 } from "@/features/feedback";
 import { createFeatureFeedback } from "@/features/feedback/api/feedback";
 import { getDownloadData } from "@/features/try-fair/components/start-mapping/export-map-results";
+import { TryFairHdxDialog } from "@/features/try-fair/components/modals/try-fair-hdx-dialog";
+import { TryFairMapSwipeDialog } from "@/features/try-fair/components/modals/try-fair-mapswipe-dialog";
+import {
+  downloadOsmXml,
+  exportPredictionsToJosm,
+  geoJSONToOsmXml,
+} from "@/features/try-fair/export";
 import { geoJSONDowloader } from "@/utils/geo/geo-utils";
 import type {
   MappingSnapshot,
@@ -206,6 +214,9 @@ export const TryFairPage = ({
     setPredictionBBox: setPredictionBBoxInStore,
     setPredictionGridZoom: setPredictionGridZoomInStore,
     setOutputType: setOutputTypeInStore,
+    setExportModel: setExportModelInStore,
+    setExportImageryName: setExportImageryNameInStore,
+    setExportImageryUrl: setExportImageryUrlInStore,
   } = useStartMappingStore(
     useShallow((state) => ({
       showSigninModal: state.showSigninModal,
@@ -216,6 +227,9 @@ export const TryFairPage = ({
       setPredictionBBox: state.setPredictionBBox,
       setPredictionGridZoom: state.setPredictionGridZoom,
       setOutputType: state.setOutputType,
+      setExportModel: state.setExportModel,
+      setExportImageryName: state.setExportImageryName,
+      setExportImageryUrl: state.setExportImageryUrl,
     })),
   );
   const { closeGuidedTour, openGuidedTour, recordMapRun } =
@@ -1363,6 +1377,54 @@ export const TryFairPage = ({
     [invalidFeatures],
   );
 
+  const exportVectorData = useMemo(() => {
+    if (!displayedPredictions) return null;
+    if (outputType === TryFairMapOutputType.POINTS) {
+      return getDownloadData(
+        displayedPredictions,
+        outputType,
+        predictionBBox,
+        predictionGridZoom,
+      );
+    }
+    return displayedPredictions;
+  }, [displayedPredictions, outputType, predictionBBox, predictionGridZoom]);
+
+  const handleDownloadOsm = useCallback(() => {
+    if (!exportVectorData) return;
+    const xml = geoJSONToOsmXml(exportVectorData, {
+      model: modelForMapping,
+      uploadPolicy: "never",
+    });
+    downloadOsmXml(xml, "fair-predictions");
+  }, [exportVectorData, modelForMapping]);
+
+  const handleOpenInJosm = useCallback(async () => {
+    if (!exportVectorData) return;
+    const res = await exportPredictionsToJosm({
+      predictions: exportVectorData,
+      imageryTitle: imageryName,
+      imageryUrl: predictionImageUri ?? tileserverURL,
+      bbox: predictionBBox,
+      model: modelForMapping,
+      fallbackDownloadOnError: true,
+    });
+    if (res.ok) {
+      showSuccessToast(`Opened ${res.featureCount} features in JOSM.`);
+    } else {
+      showWarningToast(
+        "Couldn't reach JOSM. Downloaded fair-predictions.osm instead.",
+      );
+    }
+  }, [
+    exportVectorData,
+    imageryName,
+    modelForMapping,
+    predictionBBox,
+    predictionImageUri,
+    tileserverURL,
+  ]);
+
   // Shared by the desktop Results card and the mobile Results panel.
   const resultsProps =
     isFeedbackEnabled && displayedPredictions
@@ -1379,6 +1441,12 @@ export const TryFairPage = ({
           onDownloadInvalid: invalidFeatures.features.length
             ? handleDownloadInvalid
             : undefined,
+          exportActions: {
+            onOpenJosm: () => void handleOpenInJosm(),
+            onDownloadOsm: handleDownloadOsm,
+            onOpenMapSwipe: () => setDownloadType("mapswipe"),
+            onOpenHdx: () => setDownloadType("hdx"),
+          },
           showProvideFeedback: isBrowserResult,
           disabled: isPredicting,
         }
@@ -1389,7 +1457,24 @@ export const TryFairPage = ({
     setPredictionsInStore(displayedPredictions);
     setPredictionBBoxInStore(predictionBBox);
     setPredictionGridZoomInStore(predictionGridZoom);
-  }, [displayedPredictions, predictionBBox, predictionGridZoom]);
+    setExportModelInStore(modelForMapping);
+    setExportImageryNameInStore(imageryName);
+    setExportImageryUrlInStore(predictionImageUri ?? tileserverURL);
+  }, [
+    displayedPredictions,
+    imageryName,
+    modelForMapping,
+    predictionBBox,
+    predictionGridZoom,
+    predictionImageUri,
+    setExportImageryNameInStore,
+    setExportImageryUrlInStore,
+    setExportModelInStore,
+    setPredictionBBoxInStore,
+    setPredictionGridZoomInStore,
+    setPredictionsInStore,
+    tileserverURL,
+  ]);
 
   return (
     <>
@@ -1505,7 +1590,28 @@ export const TryFairPage = ({
         onChangeModelInput={openModelInput}
       />
 
-      {/* Browser ONNX model picker dialog */}
+      <TryFairMapSwipeDialog
+        isOpened={downloadType === "mapswipe"}
+        closeDialog={() => setDownloadType("")}
+        predictions={exportVectorData}
+        validPredictions={validFeatures}
+        tmsUrl={predictionImageUri ?? tileserverURL}
+        locationName={locationName ?? imageryName}
+        model={modelForMapping}
+        isAuthenticated={isAuthenticated}
+      />
+
+      <TryFairHdxDialog
+        isOpened={downloadType === "hdx"}
+        closeDialog={() => setDownloadType("")}
+        predictions={exportVectorData}
+        validPredictions={validFeatures}
+        bbox={predictionBBox}
+        model={modelForMapping}
+        imageryName={imageryName}
+        imageryUrl={predictionImageUri ?? tileserverURL}
+      />
+
       <BrowserModelPickerDialog
         isOpened={isBrowserModelPickerOpened}
         closeDialog={closeBrowserModelPicker}

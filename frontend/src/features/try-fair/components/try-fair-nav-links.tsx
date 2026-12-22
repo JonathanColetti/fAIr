@@ -1,7 +1,10 @@
-import { CloudDownloadIcon } from "@/components/ui/icons";
+import { DropDown } from "@/components/ui/dropdown";
+import type { DropdownMenuItem } from "@/components/ui/dropdown/dropdown";
+import { CloudDownloadIcon, MapIcon } from "@/components/ui/icons";
 import { ShareIcon } from "@/components/ui/icons/share-icon";
 import { ToolTip } from "@/components/ui/tooltip";
 import { APP_TOUR_IDS } from "@/constants/site-tour";
+import { DropdownPlacement } from "@/enums";
 import { PredictionHistoryButton } from "@/features/try-fair/components/prediction-history-button";
 import { useTryFairActions } from "@/features/try-fair/hooks/use-try-fair-actions";
 
@@ -11,31 +14,84 @@ export const StartMappingNavlinks: React.FC = () => {
     isAuthenticated,
     hasPredictions,
     downloadResults,
+    downloadOsmResults,
+    openInJosm,
+    openMapSwipeExport,
+    openHdxExport,
     mapLargeArea,
     share,
   } = useTryFairActions();
+
+  const exportMenuItems: DropdownMenuItem[] = [
+    {
+      label: "Download GeoJSON",
+      value: "geojson",
+      Icon: CloudDownloadIcon,
+      onClick: downloadResults,
+    },
+    {
+      label: "Download OSM XML (.osm)",
+      value: "osm",
+      Icon: CloudDownloadIcon,
+      onClick: () => downloadOsmResults?.(),
+    },
+    {
+      label: "Open in JOSM",
+      value: "josm",
+      Icon: MapIcon,
+      dividerBefore: true,
+      onClick: () => void openInJosm?.(),
+    },
+    {
+      label: "Share to MapSwipe",
+      value: "mapswipe",
+      Icon: ShareIcon,
+      onClick: () => openMapSwipeExport?.(),
+    },
+    {
+      label: "Share to HDX",
+      value: "hdx",
+      Icon: ShareIcon,
+      onClick: () => openHdxExport?.(),
+    },
+  ];
 
   return (
     <div className="hidden shrink-0 items-center gap-4 lg:flex">
       {/* Help — text link */}
       <PredictionHistoryButton />
-      {/* Download — icon button */}
-      <ToolTip
-        content={
-          hasPredictions ? "Download results" : "Map to download results"
-        }
-      >
-        <button
-          disabled={!hasPredictions}
-          id={APP_TOUR_IDS.TRY_FAIR_DOWNLOAD_PREDICTIONS_BUTTON}
-          aria-label="Download results"
-          type="button"
-          onClick={downloadResults}
-          className="flex items-center enabled:hover:text-gray-900 transition-colors text-inherit font-inherit cursor-pointer disabled:text-gray-400 disabled:opacity-50 disabled:cursor-not-allowed"
-        >
-          <CloudDownloadIcon className="size-6" />
-        </button>
-      </ToolTip>
+      {/* Download menu once results exist */}
+      {hasPredictions ? (
+        <DropDown
+          placement={DropdownPlacement.BOTTOM_END}
+          distance={8}
+          disableCheveronIcon
+          menuItems={exportMenuItems}
+          triggerComponent={
+            <button
+              id={APP_TOUR_IDS.TRY_FAIR_DOWNLOAD_PREDICTIONS_BUTTON}
+              aria-label="Download results"
+              type="button"
+              className="flex items-center hover:text-gray-900 transition-colors text-inherit font-inherit cursor-pointer"
+            >
+              <CloudDownloadIcon className="size-6" />
+            </button>
+          }
+        />
+      ) : (
+        <ToolTip content="Map to download results">
+          <button
+            disabled
+            id={APP_TOUR_IDS.TRY_FAIR_DOWNLOAD_PREDICTIONS_BUTTON}
+            aria-label="Download results"
+            type="button"
+            onClick={downloadResults}
+            className="flex items-center enabled:hover:text-gray-900 transition-colors text-inherit font-inherit cursor-pointer disabled:text-gray-400 disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            <CloudDownloadIcon className="size-6" />
+          </button>
+        </ToolTip>
+      )}
       {/* Share — icon button */}
       <ToolTip content="Share">
         <button

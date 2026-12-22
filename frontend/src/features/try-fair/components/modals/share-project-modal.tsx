@@ -1,7 +1,13 @@
 import Dialog from "@/components/ui/dialog/dialog";
 import { Button } from "@/components/ui/button";
-import { CloseIcon, InfoIcon, LinkIcon } from "@/components/ui/icons";
+import {
+  CloseIcon,
+  CloudDownloadIcon,
+  InfoIcon,
+  LinkIcon,
+} from "@/components/ui/icons";
 import { SHOELACE_SIZES } from "@/enums";
+import { useTryFairActions } from "@/features/try-fair/hooks/use-try-fair-actions";
 import { useStartMappingStore } from "@/features/try-fair/utils/start-mapping-store";
 import useCopyToClipboard from "@/hooks/use-clipboard";
 import { CheckIcon } from "@/components/ui/icons";
@@ -21,6 +27,14 @@ export const ShareProjectModal: React.FC<ShareProjectModalProps> = ({
   const storeSetIsOpened = useStartMappingStore(
     (state) => state.setShowShareModal,
   );
+  const {
+    hasPredictions,
+    downloadResults,
+    downloadOsmResults,
+    openInJosm,
+    openMapSwipeExport,
+    openHdxExport,
+  } = useTryFairActions();
 
   const isOpened = externalIsOpened ?? storeIsOpened;
   const { copyToClipboard, isCopied } = useCopyToClipboard();
@@ -108,6 +122,66 @@ export const ShareProjectModal: React.FC<ShareProjectModalProps> = ({
             imagery, area, resolution and parameters.
           </p>
         </div>
+
+        {hasPredictions && (
+          <div className="border-t border-gray-border pt-4 space-y-2.5">
+            <p className="text-xs font-semibold text-dark">Export results</p>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  downloadResults();
+                  handleClose();
+                }}
+                className="flex items-center justify-center gap-1.5 rounded-lg border border-gray-border bg-gray-white px-2.5 py-2 text-xs font-medium text-dark hover:bg-off-white"
+              >
+                <CloudDownloadIcon className="size-3.5" />
+                GeoJSON
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  downloadOsmResults?.();
+                  handleClose();
+                }}
+                className="flex items-center justify-center gap-1.5 rounded-lg border border-gray-border bg-gray-white px-2.5 py-2 text-xs font-medium text-dark hover:bg-off-white"
+              >
+                <CloudDownloadIcon className="size-3.5" />
+                OSM (.osm)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  void openInJosm?.();
+                  handleClose();
+                }}
+                className="flex items-center justify-center gap-1.5 rounded-lg border border-gray-border bg-gray-white px-2.5 py-2 text-xs font-medium text-dark hover:bg-off-white"
+              >
+                Open in JOSM
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  handleClose();
+                  openMapSwipeExport?.();
+                }}
+                className="flex items-center justify-center gap-1.5 rounded-lg border border-gray-border bg-gray-white px-2.5 py-2 text-xs font-medium text-dark hover:bg-off-white"
+              >
+                Share to MapSwipe
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  handleClose();
+                  openHdxExport?.();
+                }}
+                className="col-span-2 flex items-center justify-center gap-1.5 rounded-lg border border-gray-border bg-gray-white px-2.5 py-2 text-xs font-medium text-dark hover:bg-off-white"
+              >
+                Share to HDX
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </Dialog>
   );
